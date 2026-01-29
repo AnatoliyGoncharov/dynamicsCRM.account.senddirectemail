@@ -1,0 +1,350 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <title>Отправить сообщение</title>
+    <meta charset="UTF-8">
+	<script src="new_common" type="text/javascript"></script>
+	<script src="new_jquery" type="text/javascript"></script>	
+	<script src="jquery_ui" type="text/javascript"></script>
+    <script src="jquery_ui_autocomplete_scroll_min" type="text/javascript"></script>
+    <link href="jquery_ui_css" rel="stylesheet" />
+	<style>
+        .inputClear{
+            display:none; 
+            cursor:pointer;
+            margin-left:-15px;
+            font-weight:bold;
+        }
+        .inputError{
+            display:none;
+            color:red;            
+        }
+        .container {
+            justify-content: space-between;
+            flex-direction: column;
+            height: 98vh;
+            display: flex;
+        }
+        .container .btn-holder {
+            justify-content: flex-end;
+            display: flex;
+            padding:10px;
+            margin-bottom:20px;
+        }
+        .divAttachement{
+            font-weight:bold;
+        }
+        .button{
+			border: 1px solid rgb(13, 52, 90);           
+            text-align: center;
+            text-decoration: none;
+            display: inline-block;
+            cursor: pointer;
+			width:150px;
+			height: 30px;
+		}
+        .buttonOK {
+            background-color:rgb(59, 121, 183);   
+			color: white;        
+        }
+		.buttonCancel{
+			background-color:rgb(255, 255, 255);         
+			color:black;  
+		}
+		.buttonOK:hover{
+			background-color:rgb(47, 95, 144);
+		}
+		.buttonCancel:hover{
+			background-color:rgb(47, 95, 144);
+			color:white;
+		}
+        .buttonDisabled{
+            background-color: grey !important;
+            cursor:auto;
+        } 
+        .ui-menu
+        { 
+            width: 367px;
+            overflow:hidden;
+        }
+
+    </style>
+</head>
+<script>
+if (window.Xrm == undefined)
+   window.Xrm = window.parent.Xrm;
+
+var fetchXmlStartTag=parent.window.fetchXmlStartTag;
+var filterXml=parent.window.filterXml;
+var selectedIds=parent.window.selectedIds;
+var allIds=parent.window.allIds;
+var id = Xrm.Page.context.getUserId().replace("{",'').replace('}','');
+var su =  getEntityByGuid("SystemUser", id, "$select=SystemUserId,LastName,FirstName");
+var orderByXml=parent.window.orderByXml;
+
+function closeModal(){
+    $modal=$(parent.window.document).find('section[id$="_popupContainer"]');
+    $modal.remove();
+}
+
+
+$(function(){
+    $('#btnCancel').on('click', function(){
+        //window.close() после ajax запроса перестает работать, поэтому применен hack
+    closeModal();
+});
+$(parent.window.document).find('button[data-id="dialogCloseIconButton"]').on('click', function(){
+    closeModal();
+});
+
+$('#inputFromClean').on('click', 
+function(){
+    $('#inputFrom').val('');
+    $('#inputFromGuid').val(''); 
+    $('#inputFrom').removeProp('disabled');
+    $('#inputFromClean').hide();
+});
+
+$('#inputTemplateClean').on('click', 
+function(){
+    $('#inputTemplate').val('');
+    $('#inputTemplateGuid').val('');
+    $('#inputTemplate').removeProp('disabled');
+    $('#divTemplatePreview').empty(); 
+    $('#divTemplatePreview').css('border', '0px');
+    $('#inputTemplateClean').hide();  
+    $('.divAttachement').remove();
+});
+
+
+
+$('#inputFrom').val(su.LastName+" "+su.FirstName);
+$('#inputFromGuid').val(su.SystemUserId);
+$('#inputFrom').autocomplete({
+    source: function (request, response) {
+        $.ajax({
+            context: $(this),
+            url: Xrm.Page.context.getClientUrl()+"/api/data/v9.1/systemusers?$select=firstname,lastname,systemuserid&$orderby=lastname&$filter=contains(fullname,'"+request.term+"%') or contains(firstname,'"+request.term+"%') or contains(lastname,'"+request.term+"%') or contains(middlename,'"+request.term+"%')",
+            dataType: "json",
+            success: function (data) {                  
+                response($.map(data.value, function (item) {
+                    return {
+                        label: item.lastname+' '+item.firstname,
+                        value: item.systemuserid
+                    }
+                }));
+            }
+        });
+    },
+    maxShowItems: 15,
+    minLength: 3,
+    // this is called when a user selects an item from the list 
+    select: function (event, ui) {
+        event.preventDefault();
+        if (ui != null && ui.item != null) {             
+            $('#inputFrom').val(ui.item.label);
+            $('#inputFromGuid').val(ui.item.value);                
+        }
+        $('#inputFromClean').show();
+        $('#inputFrom').prop('disabled','disabled');
+    }
+}).data('uiAutocomplete')._trigger('select');    
+
+$('#inputTemplate').autocomplete({
+    source: function (request, response) {
+        $.ajax({
+            context: $(this),
+            url: Xrm.Page.context.getClientUrl()+"/api/data/v9.1/templates?$select=templateid,title&$orderby=title&$filter=contains(title,'%"+request.term+"%')",
+            dataType: "json",
+            success: function (data) {
+                response($.map(data.value, function (item) {
+                    return {
+                        label: item.title,
+                        value: item.templateid
+                    }
+                }));
+            }
+        });
+    },
+    maxShowItems: 15,
+    minLength: 3,
+    // this is called when a user selects an item from the list 
+    focus: function( event, ui ) {
+          $(".ui-autocomplete > li").attr("title", ui.item.label);
+      },
+    select: function (event, ui) {
+        event.preventDefault();
+        if (ui != null && ui.item != null) {               
+            $('#inputTemplate').val(ui.item.label);
+            $('#inputTemplateGuid').val(ui.item.value);
+            $('#inputTemplateClean').show();
+            $('#inputTemplate').prop('disabled','disabled');
+
+            
+            var template = getEntityByGuid("Template", ui.item.value, "$select=Body, TemplateId");
+            if (template != null)
+            {
+                $('#divTemplatePreview').empty();
+                $('#divTemplatePreview').append(template.Body.replace(']]>',''));
+                $('#divTemplatePreview').css('border', '1px solid black');
+
+
+                var fetchXml = `<fetch aggregate='false'>
+                <entity name='activitymimeattachment'>
+                    <attribute name='filename' />
+                <filter>
+                    <condition attribute='objectid' operator='eq' value='${template.TemplateId}' />
+                </filter>
+                </entity>
+                </fetch>`;
+
+                var result =  Xrm.WebApi.retrieveMultipleRecords('activitymimeattachment', `?fetchXml=${fetchXml}`).then(function(data){
+                if (data.entities.length>0)
+                {
+                    data.entities.forEach(function(item){
+                        $('#divTemplatePreview').after('<div class="divAttachement">+ Вложение: '+item.filename+'</div>');
+                    });
+                }
+            });;
+            }             
+        }
+    }
+});	
+});
+
+function SendEmail(){
+    $userId=$('#inputFromGuid').val();
+    $templateId=$('#inputTemplateGuid').val();
+    $hasError=false;
+    if ($userId==""){
+        $('#divFromError').show();   
+        $hasError=true;     
+    }
+    else
+    {
+        $('#divFromError').hide();
+    }
+    if ($templateId==""){
+        $('#divTemplateError').show();
+        $hasError=true;     
+    }
+    else
+    {
+        $('#divTemplateError').hide();
+    }
+    if ($hasError) {return;}
+    else
+    {
+        $('#buttonOK').addClass('buttonDisabled');
+        $('#buttonOK').prop('disabled','disabled');
+        $('#buttonOK').val('Ждите..');
+    }
+
+  
+
+    var data={act: "SendEmailToAccountsFromTemplate", 
+             templateId: $templateId,
+             userId: $userId};
+    $selectRequiredIds=$('#selectRequiredIds option:selected').val();
+    switch ($selectRequiredIds){
+    case '0': {
+        data.accountsIds=selectedIds;
+        break;
+    }
+    case '1': {
+        data.fetchXmlStartTag=fetchXmlStartTag;
+        data.filterXml=filterXml;
+        data.orderByXml=orderByXml;
+        break;
+    }
+    case '2': {
+        data.filterXml=filterXml;
+        break;
+    }
+   }
+  
+  
+     var serverUrl = corus_common.getServicesUrl("") + "company/Services/JsonService.ashx";
+     //для тестирования локально 
+     //var serverUrl = "http://localhost:15647/" + "Services/JsonService.ashx";
+  
+    $.ajax({
+        url: serverUrl,
+        async: true,
+        type: "POST",
+        cache: false,
+        data: JSON.stringify(data),
+        beforeSend: function (xhr) {
+        },
+        complete: function () {
+        },
+        success: function (data) {
+            if (data.hasError) {
+                $('#buttonOK').val('Ошибка');
+                var alertOptions = { height: 300, width: 500 };
+                var alertResult = { text: data.massege, title: "Ошибка" };
+                Xrm.Navigation.openAlertDialog(alertResult,alertOptions);
+            }
+            else {
+                $('#buttonOK').val('Выполнено');
+                var alertOptions = { height: 300, width: 500 };
+                var alertResult = { text: data.massege, title: "Информация" };
+                Xrm.Navigation.openAlertDialog(alertResult,alertOptions);
+            }
+
+        },
+        error: function (data) {
+            $('#buttonOK').val('Ошибка');
+            var alertOptions = { height: 300, width: 500 };
+            var alertResult = { text: "Во время обработки запроса произошла ошибка: " + data.responseText + ".\nПовторите запрос еще раз. Если ошибка повторится, обратитесь к системному администратору." + data.massege, title: "Ошибка" };
+            Xrm.Navigation.openAlertDialog(alertResult,alertOptions);
+        }
+    });
+ }
+</script>
+<body>
+<div id="dialogBody" class="container">
+<table cellpadding="5">
+<tr>
+	<td>
+		<label>Кому :</label>
+	</td>	
+	<td>
+		<select style="width:375px;" id="selectRequiredIds">
+			<option value="0">Выделенные записи на текущей странице</option>
+			<option value="1">Все записи на текущей странице</option>
+            <option value="2">Все записи на всех страницах</option>
+		</select>
+	</td>
+</tr>
+<tr>
+	<td>
+		<label>От кого :</label>
+	</td>
+    <td>
+		<input id="inputFrom" style="width:367px;" /><input type="hidden" id="inputFromGuid" /><span id="inputFromClean" class="inputClear">x</span>
+        <div class="inputError" id="divFromError">Выберите пользователя</div>
+	</td>
+</tr>
+<tr>
+	<td>
+		Шаблон письма :		
+	</td>
+    <td>
+		<input id="inputTemplate" style="width:367px;" /><input type="hidden" id="inputTemplateGuid" /><span id="inputTemplateClean" class="inputClear">x</span>
+        <div class="inputError" id="divTemplateError">Выберите шаблон</div>
+	</td>
+</tr>
+<tr>
+	<td colspan="2">
+		<div id="divTemplatePreview" style="padding:7px;"></div>
+	</td>
+</tr>
+</table>
+<div class="btn-holder">
+<table style="display:inline-block;">
+	<tr><td width="80%"></td><td><input id="buttonOK" type="button" class="button buttonOK" onclick="SendEmail();" value="Отправить" /></td><td><input type="button" class="button buttonCancel" id="btnCancel" value="Закрыть"></td></tr>
+</table>
+</div>
+</div>
+</body>
